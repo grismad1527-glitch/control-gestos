@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Control de Dispositivos con Gestos</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0b1220;
+      color: #e2e8f0;
+      min-height: 100vh;
+      padding: 16px;
+    }
+    h1 {
+      text-align: center;
+      font-size: 1.5rem;
+      margin-bottom: 4px;
+    }
+    .subtitle {
+      text-align: center;
+      color: #94a3b8;
+      font-size: 0.9rem;
+      margin-bottom: 16px;
+    }
+    .main {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      justify-content: center;
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+    .camera-panel {
+      flex: 1 1 340px;
+      max-width: 480px;
+    }
+    #vision-container {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4/3;
+      background: #000;
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    }
+    #webcam, #outputCanvas {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      object-fit: cover;
+    }
+    #webcam { transform: scaleX(-1); z-index: 0; }
+    #outputCanvas { z-index: 1; }
+
+    .gesture-info {
+      margin-top: 12px;
+      background: #1e293b;
+      border-radius: 12px;
+      padding: 12px 16px;
+      text-align: center;
+    }
+    #gestureName {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: #38bdf8;
+    }
+    #gestureScore {
+      font-size: 0.85rem;
+      color: #94a3b8;
+      margin-top: 2px;
+    }
+
+    .devices-panel {
+      flex: 1 1 320px;
+      max-width: 420px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .device-card {
+      background: #1e293b;
+      border-radius: 14px;
+      padding: 16px;
+      transition: all 0.25s;
+      border: 2px solid transparent;
+    }
+    .device-card.active {
+      border-color: #22c55e;
+      box-shadow: 0 0 20px rgba(34, 197, 94, 0.25);
+    }
+    .device-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .device-title {
+      font-weight: 600;
+      font-size: 1.05rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #64748b;
+    }
+    .status-dot.on { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+    .status-dot.off { background: #ef4444; }
+
+    /* Luz */
+    .light-preview {
+      height: 50px;
+      border-radius: 10px;
+      background: #0f172a;
+      transition: all 0.3s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.85rem;
+      color: #64748b;
+    }
+    .light-preview.on {
+      background: radial-gradient(circle, #fef08a, #facc15 60%, #eab308);
+      color: #422006;
+      box-shadow: 0 0 30px rgba(250, 204, 21, 0.5);
+    }
+
+    /* Volumen / Media */
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .slider {
+      flex: 1;
+      height: 8px;
+      background: #334155;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .slider-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #3b82f6, #22d3ee);
+      border-radius: 4px;
+      transition: width 0.2s;
+    }
+    .value-label {
+      min-width: 40px;
+      text-align: right;
+      font-size: 0.9rem;
+      color: #94a3b8;
+    }
+
+    .media-controls {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+      justify-content: center;
+    }
+    .media-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: none;
+      background: #334155;
+      color: #e2e8f0;
+      font-size: 1.1rem;
+      cursor: default;
+      transition: all 0.2s;
+    }
+    .media-btn.active {
+      background: #3b82f6;
+      transform: scale(1.1);
+      box-shadow: 0 0 15px rgba(59, 130, 246, 0.5);
+    }
+
+    .log {
+      background: #0f172a;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.8rem;
+      color: #94a3b8;
+      max-height: 90px;
+      overflow-y: auto;
+      font-family: monospace;
+    }
+    .log div { margin-bottom: 3px; }
+
+    .controls {
+      text-align: center;
+      margin-top: 16px;
+    }
+    #startBtn {
+      background: #3b82f6;
+      color: white;
+      border: none;
+      padding: 12px 28px;
+      font-size: 1rem;
+      font-weight: 600;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    #startBtn:hover:not(:disabled) {
+      background: #2563eb;
+      transform: scale(1.03);
+    }
+    #startBtn:disabled {
+      background: #64748b;
+      cursor: not-allowed;
+    }
+    #status {
+      margin-top: 10px;
+      color: #94a3b8;
+      font-size: 0.9rem;
+    }
+
+    .mapping {
+      margin-top: 18px;
+      max-width: 900px;
+      margin-left: auto;
+      margin-right: auto;
+      background: #1e293b;
+      border-radius: 12px;
+      padding: 14px 18px;
+      font-size: 0.85rem;
+      color: #cbd5e1;
+    }
+    .mapping strong { color: #f1f5f9; }
+    .mapping-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .map-item {
+      background: #0f172a;
+      padding: 8px 12px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Control de Dispositivos con Gestos</h1>
+  <p class="subtitle">Usa gestos de la mano para controlar luces, música y más</p>
+
+  <div class="main">
+    <!-- Cámara -->
+    <div class="camera-panel">
+      <div id="vision-container">
+        <video id="webcam" autoplay playsinline></video>
+        <canvas id="outputCanvas"></canvas>
+      </div>
+      <div class="gesture-info">
+        <div id="gestureName">—</div>
+        <div id="gestureScore"></div>
+      </div>
+      <div class="controls">
+        <button id="startBtn">Activar cámara</button>
+        <p id="status"></p>
+      </div>
+    </div>
+
+    <!-- Dispositivos -->
+    <div class="devices-panel">
+
+      <!-- Luz -->
+      <div class="device-card" id="lightCard">
+        <div class="device-header">
+          <div class="device-title">💡 Luz inteligente</div>
+          <div class="status-dot off" id="lightDot"></div>
+        </div>
+        <div class="light-preview" id="lightPreview">Apagada</div>
+      </div>
+
+      <!-- Reproductor -->
+      <div class="device-card" id="mediaCard">
+        <div class="device-header">
+          <div class="device-title">🎵 Reproductor</div>
+          <div class="status-dot off" id="mediaDot"></div>
+        </div>
+        <div class="media-controls">
+          <button class="media-btn" id="btnPrev">⏮</button>
+          <button class="media-btn" id="btnPlay">▶</button>
+          <button class="media-btn" id="btnNext">⏭</button>
+        </div>
+        <div class="slider-row">
+          <span style="font-size:0.85rem">Vol</span>
+          <div class="slider"><div class="slider-fill" id="volFill" style="width:50%"></div></div>
+          <span class="value-label" id="volLabel">50%</span>
+        </div>
+      </div>
+
+      <!-- TV / Pantalla -->
+      <div class="device-card" id="tvCard">
+        <div class="device-header">
+          <div class="device-title">📺 Televisor</div>
+          <div class="status-dot off" id="tvDot"></div>
+        </div>
+        <div style="text-align:center;padding:8px 0;color:#94a3b8;font-size:0.9rem" id="tvStatus">
+          Apagado
+        </div>
+        <div class="slider-row">
+          <span style="font-size:0.85rem">Canal</span>
+          <div class="slider"><div class="slider-fill" id="chFill" style="width:30%"></div></div>
+          <span class="value-label" id="chLabel">3</span>
+        </div>
+      </div>
+
+      <!-- Log de acciones -->
+      <div class="log" id="actionLog">
+        <div>Esperando gestos...</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mapping">
+    <strong>Mapeo de gestos → acciones</strong>
+    <div class="mapping-grid">
+      <div class="map-item">👍 Pulgar arriba → Encender luz / Play</div>
+      <div class="map-item">👎 Pulgar abajo → Apagar luz / Pause</div>
+      <div class="map-item">✌️ Victoria → Siguiente canción / Canal +</div>
+      <div class="map-item">☝️ Señalar → Subir volumen</div>
+      <div class="map-item">✊ Puño → Bajar volumen</div>
+      <div class="map-item">🖐️ Palma → Mute / Stop</div>
+      <div class="map-item">🤟 Te quiero → Encender TV</div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { GestureRecognizer, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+    const HAND_CONNECTIONS = [
+      [0,1],[1,2],[2,3],[3,4],
+      [0,5],[5,6],[6,7],[7,8],
+      [0,9],[9,10],[10,11],[11,12],
+      [0,13],[13,14],[14,15],[15,16],
+      [0,17],[17,18],[18,19],[19,20],
+      [5,9],[9,13],[13,17]
+    ];
+
+    const GESTURE_NAMES = {
+      "None": "Ninguno",
+      "Closed_Fist": "Puño cerrado",
+      "Open_Palm": "Palma abierta",
+      "Pointing_Up": "Señalar arriba",
+      "Thumb_Down": "Pulgar abajo",
+      "Thumb_Up": "Pulgar arriba",
+      "Victory": "Victoria",
+      "ILoveYou": "Te quiero"
+    };
+
+    // Estado de dispositivos
+    let lightOn = false;
+    let mediaPlaying = false;
+    let volume = 50;
+    let muted = false;
+    let tvOn = false;
+    let channel = 3;
+    let lastActionTime = 0;
+    const COOLDOWN = 900; // ms entre acciones
+
+    const video = document.getElementById('webcam');
+    const canvas = document.getElementById('outputCanvas');
+    const ctx = canvas.getContext('2d');
+    const startBtn = document.getElementById('startBtn');
+    const status = document.getElementById('status');
+    const gestureNameEl = document.getElementById('gestureName');
+    const gestureScoreEl = document.getElementById('gestureScore');
+    const actionLog = document.getElementById('actionLog');
+
+    let gestureRecognizer = null;
+    let lastVideoTime = -1;
+    let running = false;
+    let lastGesture = null;
+
+    startBtn.addEventListener('click', start);
+
+    async function start() {
+      startBtn.disabled = true;
+      status.textContent = "Cargando modelo de IA...";
+
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+        );
+
+        gestureRecognizer = await GestureRecognizer.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task",
+            delegate: "GPU"
+          },
+          runningMode: "VIDEO",
+          numHands: 1
+        });
+
+        status.textContent = "Solicitando cámara...";
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+          audio: false
+        });
+
+        video.srcObject = stream;
+        video.addEventListener('loadeddata', () => {
+          status.textContent = "¡Listo! Usa gestos para controlar";
+          startBtn.style.display = "none";
+          running = true;
+          detectLoop();
+        });
+      } catch (err) {
+        console.error(err);
+        status.textContent = "Error: " + (err.message || "Fallo al iniciar");
+        startBtn.disabled = false;
+      }
+    }
+
+    function detectLoop() {
+      if (!running) return;
+      if (video.currentTime !== lastVideoTime && gestureRecognizer) {
+        lastVideoTime = video.currentTime;
+        const results = gestureRecognizer.recognizeForVideo(video, performance.now());
+        drawResults(results);
+        processGesture(results);
+      }
+      requestAnimationFrame(detectLoop);
+    }
+
+    function drawResults(results) {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      ctx.save();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.scale(-1, 1);
+      ctx.translate(-canvas.width, 0);
+
+      if (results.landmarks) {
+        for (const landmarks of results.landmarks) {
+          ctx.strokeStyle = "#00FF88";
+          ctx.lineWidth = 3;
+          ctx.lineCap = "round";
+          for (const [s, e] of HAND_CONNECTIONS) {
+            const a = landmarks[s], b = landmarks[e];
+            if (a && b) {
+              ctx.beginPath();
+              ctx.moveTo(a.x * canvas.width, a.y * canvas.height);
+              ctx.lineTo(b.x * canvas.width, b.y * canvas.height);
+              ctx.stroke();
+            }
+          }
+          ctx.fillStyle = "#FF3366";
+          for (const lm of landmarks) {
+            ctx.beginPath();
+            ctx.arc(lm.x * canvas.width, lm.y * canvas.height, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      ctx.restore();
+
+      if (results.gestures?.length > 0 && results.gestures[0].length > 0) {
+        const g = results.gestures[0][0];
+        gestureNameEl.textContent = GESTURE_NAMES[g.categoryName] || g.categoryName;
+        gestureScoreEl.textContent = `Confianza: ${(g.score * 100).toFixed(0)}%`;
+      } else {
+        gestureNameEl.textContent = "—";
+        gestureScoreEl.textContent = "";
+      }
+    }
+
+    function processGesture(results) {
+      if (!results.gestures?.length || !results.gestures[0].length) {
+        lastGesture = null;
+        return;
+      }
+
+      const g = results.gestures[0][0];
+      if (g.score < 0.7) return; // solo gestos confiables
+
+      const name = g.categoryName;
+      if (name === lastGesture) return; // evitar spam
+      if (name === "None") {
+        lastGesture = null;
+        return;
+      }
+
+      const now = Date.now();
+      if (now - lastActionTime < COOLDOWN) return;
+
+      lastGesture = name;
+      lastActionTime = now;
+      executeAction(name);
+    }
+
+    function executeAction(gesture) {
+      switch (gesture) {
+        case "Thumb_Up":
+          // Encender luz + Play
+          setLight(true);
+          setMedia(true);
+          log("👍 → Luz ON + Play");
+          break;
+
+        case "Thumb_Down":
+          // Apagar luz + Pause
+          setLight(false);
+          setMedia(false);
+          log("👎 → Luz OFF + Pause");
+          break;
+
+        case "Victory":
+          // Siguiente
+          nextTrack();
+          changeChannel(1);
+          log("✌️ → Siguiente + Canal +");
+          break;
+
+        case "Pointing_Up":
+          // Subir volumen
+          changeVolume(10);
+          log("☝️ → Volumen +10");
+          break;
+
+        case "Closed_Fist":
+          // Bajar volumen
+          changeVolume(-10);
+          log("✊ → Volumen -10");
+          break;
+
+        case "Open_Palm":
+          // Mute / Stop
+          toggleMute();
+          log("🖐️ → Mute / Stop");
+          break;
+
+        case "ILoveYou":
+          // Encender TV
+          setTV(true);
+          log("🤟 → TV ON");
+          break;
+      }
+    }
+
+    // —— Funciones de dispositivos ——
+    function setLight(on) {
+      lightOn = on;
+      const card = document.getElementById('lightCard');
+      const dot = document.getElementById('lightDot');
+      const preview = document.getElementById('lightPreview');
+      card.classList.toggle('active', on);
+      dot.className = 'status-dot ' + (on ? 'on' : 'off');
+      preview.className = 'light-preview' + (on ? ' on' : '');
+      preview.textContent = on ? 'Encendida' : 'Apagada';
+    }
+
+    function setMedia(playing) {
+      mediaPlaying = playing;
+      muted = false;
+      const card = document.getElementById('mediaCard');
+      const dot = document.getElementById('mediaDot');
+      const btn = document.getElementById('btnPlay');
+      card.classList.toggle('active', playing);
+      dot.className = 'status-dot ' + (playing ? 'on' : 'off');
+      btn.textContent = playing ? '⏸' : '▶';
+      btn.classList.toggle('active', playing);
+      document.getElementById('btnPrev').classList.remove('active');
+      document.getElementById('btnNext').classList.remove('active');
+    }
+
+    function nextTrack() {
+      const btn = document.getElementById('btnNext');
+      btn.classList.add('active');
+      setTimeout(() => btn.classList.remove('active'), 400);
+      if (!mediaPlaying) setMedia(true);
+    }
+
+    function changeVolume(delta) {
+      volume = Math.max(0, Math.min(100, volume + delta));
+      muted = false;
+      document.getElementById('volFill').style.width = volume + '%';
+      document.getElementById('volLabel').textContent = volume + '%';
+    }
+
+    function toggleMute() {
+      muted = !muted;
+      if (muted) {
+        document.getElementById('volFill').style.width = '0%';
+        document.getElementById('volLabel').textContent = 'Mute';
+        setMedia(false);
+      } else {
+        document.getElementById('volFill').style.width = volume + '%';
+        document.getElementById('volLabel').textContent = volume + '%';
+      }
+    }
+
+    function setTV(on) {
+      tvOn = on;
+      const card = document.getElementById('tvCard');
+      const dot = document.getElementById('tvDot');
+      card.classList.toggle('active', on);
+      dot.className = 'status-dot ' + (on ? 'on' : 'off');
+      document.getElementById('tvStatus').textContent = on ? 'Encendido' : 'Apagado';
+    }
+
+    function changeChannel(delta) {
+      if (!tvOn) setTV(true);
+      channel = Math.max(1, Math.min(99, channel + delta));
+      document.getElementById('chLabel').textContent = channel;
+      document.getElementById('chFill').style.width = Math.min(100, channel) + '%';
+    }
+
+    function log(msg) {
+      const time = new Date().toLocaleTimeString();
+      const div = document.createElement('div');
+      div.textContent = `[${time}] ${msg}`;
+      actionLog.prepend(div);
+      // mantener solo las últimas 8 líneas
+      while (actionLog.children.length > 8) {
+        actionLog.removeChild(actionLog.lastChild);
+      }
+    }
+  </script>
+</body>
+</html>
